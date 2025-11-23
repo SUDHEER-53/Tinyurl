@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>TinyLink – Dashboard</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1.5rem; max-width: 900px; }
+    h1 { margin-bottom: 0.5rem; }
+    form { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    input[type="text"], input[type="url"] {
+      padding: 0.5rem; flex: 1 1 200px; border-radius: 4px; border: 1px solid #ccc;
+    }
+    button { padding: 0.5rem 1rem; border-radius: 4px; border: none; cursor: pointer; }
+    button.primary { background: #2563eb; color: white; }
+    button.danger { background: #dc2626; color: white; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+    th, td { padding: 0.5rem; border-bottom: 1px solid #eee; text-align: left; }
+    td.url { max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta { font-size: 0.875rem; color: #555; margin-bottom: 1rem; }
+    .error { color: #b91c1c; margin-top: 0.25rem; }
+    .success { color: #059669; margin-top: 0.25rem; }
+  </style>
+</head>
+<body>
+  <h1>TinyLink Dashboard</h1>
+  <p class="meta">
+    Create short links, view click stats, and manage URLs.
+  </p>
+
+  <form id="create-form">
+    <input type="url" id="url" placeholder="Long URL (https://example.com/...)" required />
+    <input type="text" id="code" placeholder="Custom code (optional, 6–8 chars)" />
+    <button class="primary" type="submit" id="submit-btn">Shorten</button>
+  </form>
+  <div id="message"></div>
+
+  <h2>All Links</h2>
+  <input type="text" id="search" placeholder="Search by code or URL…" />
+
+  <table id="links-table">
+    <thead>
+      <tr>
+        <th>Code</th>
+        <th>Target URL</th>
+        <th>Clicks</th>
+        <th>Last clicked</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="links-body">
+      <!-- rows injected here -->
+    </tbody>
+  </table>
+
+  <script>
+    const apiBase = '/api';
+
+    const form = document.getElementById('create-form');
+    const urlInput = document.getElementById('url');
+    const codeInput = document.getElementById('code');
+    const msgDiv = document.getElementById('message');
+    const submitBtn = document.getElementById('submit-btn');
+    const tbody = document.getElementById('links-body');
+    const searchInput = document.getElementById('search');
+
+    let links = [];
+
+    function showMessage(text, type = 'error') {
+      msgDiv.textContent = text;
+      msgDiv.className = type === 'error' ? 'error' : 'success';
+    }
+
+    function clearMessage() {
+      msgDiv.textContent = '';
+      msgDiv.className = '';
+    }
+
+    function formatDate(value) {
+      if (!value) return '-';
+      return new Date(value).toLocaleString();
+    }
+
+    function renderTable() {
+      const term = searchInput.value.trim().toLowerCase();
+      tbody.innerHTML = '';
+
+      links
+        .filter(l =>
+          !term ||
+          l.code.toLowerCase().includes(term) ||
+          l.targetUrl.toLowerCase().includes(term)
+        )
+        .forEach(link => {
+          const tr = document.createElement('tr');
+
+          const codeTd = document.createElement('td');
+          const statsLink = document.createElement('a');
+          statsLink.href = `/code/${encodeURIComponent(link.code)}`;
+          statsLink.textContent = link.code;
+          codeTd.appendChild(statsLink);
+
+          const urlTd = document.createElement('td');
+          urlTd.className = 'url';
+          const urlA = document.createElement('a');
+          urlA.href = link.targetUrl;
+          urlA.target = '_blank';
+          urlA.rel = 'noopener';
+          urlA.textContent = link.targetUrl;
+          urlTd.appendChild(urlA);
+
+          const clicksTd = document.createElement('td');
+          clicksTd.textContent = link.totalClicks;
+
+          const lastTd = document.createElement('td');
+          lastTd.textContent = formatDate(link.lastClickedAt);
+
+          const actionsTd = document.createElement('td');
+
+          const shortBtn = document.createElement('button');
+          shortBtn.textContent = 'Copy';
+          shortBtn.type = 'button';
+          shortBtn.onclick = () => {
+            navigator.clipboard.writeText(link.shortUrl)
+              .then(() => showMessage('Short URL copied!', 'success'))
+              .catch(() => showMessage('Failed to copy', 'error'));
+          };
+
+          const delBtn = document.createElement('button');
+          delBtn.textContent = 'Delete';
+          delBtn.className = 'danger';
+          delBtn.type = 'button';
+          delBtn.onclick = () => deleteLink(link.code);
+
+          actionsTd.appendChild(shortBtn);
+          actionsTd.appendChild(delBtn);
+
+          tr.appendChild(codeTd);
+          tr.appendChild(urlTd);
+          tr.appendChild(clicksTd);
+          tr.appendChild(lastTd);
+          tr.appendChild(actionsTd);
+
+          tbody.appendChild(tr);
+        });
+    }
+
+    async function loadLinks() {
+      try {
+        const res = await fetch(`${apiBase}/links`);
+        if (!res.ok) throw new Error('Failed to load links');
+        links = await res.json();
+        renderTable();
+      } catch (err) {
+        console.error(err);
+        showMessage('Error loading links', 'error');
+      }
+    }
+
+    async function deleteLink(code) {
+      if (!confirm(`Delete link ${code}?`)) return;
+      try {
+        const res = await fetch(`${apiBase}/links/${encodeURIComponent(code)}`, {
+          method: 'DELETE'
+        });
+        if (res.status === 404) {
+          showMessage('Link not found', 'error');
+        } else if (!res.ok && res.status !== 204) {
+          showMessage('Failed to delete link', 'error');
+        } else {
+          showMessage('Link deleted', 'success');
+          links = links.filter(l => l.code !== code);
+          renderTable();
+        }
+      } catch (err) {
+        console.error(err);
+        showMessage('Error deleting link', 'error');
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearMessage();
+
+      const url = urlInput.value.trim();
+      const code = codeInput.value.trim() || undefined;
+
+      if (!url) {
+        return showMessage('URL is required');
+      }
+
+      if (code && !/^[A-Za-z0-9]{6,8}$/.test(code)) {
+        return showMessage('Code must be 6–8 alphanumeric characters');
+      }
+
+      submitBtn.disabled = true;
+
+      try {
+        const res = await fetch(`${apiBase}/links`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, code })
+        });
+
+        const data = await res.json();
+
+        if (res.status === 201) {
+          showMessage('Link created successfully', 'success');
+          urlInput.value = '';
+          codeInput.value = '';
+          links.unshift(data);
+          renderTable();
+        } else if (res.status === 409) {
+          showMessage('Code already exists. Try another.', 'error');
+        } else {
+          showMessage(data.error || 'Failed to create link', 'error');
+        }
+      } catch (err) {
+        console.error(err);
+        showMessage('Network error', 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    searchInput.addEventListener('input', () => renderTable());
+
+    loadLinks();
+  </script>
+</body>
+</html>

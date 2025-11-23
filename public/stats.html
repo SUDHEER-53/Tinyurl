@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>TinyLink – Stats</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1.5rem; max-width: 700px; }
+    a { color: #2563eb; }
+    .card {
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 1rem;
+      margin-top: 1rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .label { font-size: 0.875rem; color: #6b7280; }
+    .value { font-weight: 500; margin-bottom: 0.25rem; }
+    .error { color: #b91c1c; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <a href="/">&larr; Back to dashboard</a>
+  <h1>Link Stats</h1>
+  <div id="content"></div>
+
+  <script>
+    const apiBase = '/api';
+
+    function getCodeFromPath() {
+      // Path: /code/:code
+      const parts = window.location.pathname.split('/');
+      return parts[2] || '';
+    }
+
+    function formatDate(value) {
+      if (!value) return '-';
+      return new Date(value).toLocaleString();
+    }
+
+    async function loadStats() {
+      const code = getCodeFromPath();
+      const container = document.getElementById('content');
+
+      if (!code) {
+        container.innerHTML = '<p class="error">Missing code in URL.</p>';
+        return;
+      }
+
+      try {
+        const res = await fetch(`${apiBase}/links/${encodeURIComponent(code)}`);
+        if (res.status === 404) {
+          container.innerHTML = `<p class="error">Link not found for code "${code}".</p>`;
+          return;
+        }
+        if (!res.ok) {
+          container.innerHTML = '<p class="error">Error loading stats.</p>';
+          return;
+        }
+
+        const link = await res.json();
+
+        container.innerHTML = `
+          <div class="card">
+            <div class="label">Short URL</div>
+            <div class="value"><a href="${link.shortUrl}" target="_blank" rel="noopener">${link.shortUrl}</a></div>
+
+            <div class="label">Target URL</div>
+            <div class="value"><a href="${link.targetUrl}" target="_blank" rel="noopener">${link.targetUrl}</a></div>
+
+            <div class="label">Total clicks</div>
+            <div class="value">${link.totalClicks}</div>
+
+            <div class="label">Last clicked</div>
+            <div class="value">${formatDate(link.lastClickedAt)}</div>
+
+            <div class="label">Created at</div>
+            <div class="value">${formatDate(link.createdAt)}</div>
+          </div>
+        `;
+      } catch (err) {
+        console.error(err);
+        container.innerHTML = '<p class="error">Network error.</p>';
+      }
+    }
+
+    loadStats();
+  </script>
+</body>
+</html>
